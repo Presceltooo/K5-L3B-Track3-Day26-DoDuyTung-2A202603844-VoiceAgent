@@ -46,7 +46,7 @@ Loa ◄── WebRTC ◄──────────────────�
 | 0 | Baseline (`VAD_STOP_SECS=0.2`, `LLM_MAX_TOKENS=300`) | `d1e0a6a7` (6 lượt) | 1.370 / 1.865 | 3 | 5 / 6 | Nhanh nhất nhưng `0.2s` quá nhạy, cắt cụt câu *"Máy mới mua bị lỗi có được..."* làm bot trả lời lệch sang bảo hành chung |
 | 1 | Tăng `VAD_STOP_SECS=0.6` (`LLM_MAX_TOKENS=300`) | `b11737bc` (5 lượt) | 1.552 / 1.975 | 0 | 5 / 5 | Hết hoàn toàn lỗi cắt lời, 5/5 câu trả lời chính xác (kể cả từ chối giá vàng); latency tăng +0.182s |
 | 2 | `VAD_STOP_SECS=0.6`, giảm `LLM_MAX_TOKENS=150` | `a8d91e1f` (5 lượt) | 1.631 / 1.993 | 2 | 4 / 5 | Câu trả lời gọn hơn nhưng có 1 lượt tách câu + STT nhầm *"mười tháng"* nên bot hỏi lại và 1 lượt lặp câu |
-| 3 | `VAD_STOP_SECS=0.6`, `LLM_MAX_TOKENS=150` (chạy kiểm chứng vòng 2) | `1f0a9c2e` (4 lượt) | 1.744 / 2.034 | 1 | 4 / 4 | Câu trả lời ngắn gọn (1–2 câu), grounding 4/4, latency TB 1.744s |
+| 3 | `VAD_STOP_SECS=0.6`, `LLM_MAX_TOKENS=150`, đổi model LLM nhẹ hơn trên Groq | `1f0a9c2e` (4 lượt) | 1.744 / 2.034 | 1 | 4 / 4 | Câu trả lời ngắn gọn (1–2 câu), grounding 4/4, latency TB 1.744s (chậm hơn nhẹ so với `#1`) |
 
 **Kết luận cấu hình chốt và trade-off:**
 Chọn cấu hình **`VAD_STOP_SECS=0.6`**, **`LLM_MAX_TOKENS=150`**, **`LLM_TEMPERATURE=0.3`**, **`KB_MIN_SCORE=0.2`**, **`ALLOW_INTERRUPTIONS=true`** (trên phiên demo/đánh giá `03072ae6`, latency đạt **TB 1.161s / p90 1.702s** trên 6 lượt). Trade-off cốt lõi là giữa **tốc độ phản hồi** và **độ tự nhiên không bị cắt lời**: tăng `VAD_STOP_SECS` từ `0.2s` lên `0.6s` làm chậm thêm ~0.18s nhưng giảm mạnh tình trạng cắt ngang khi người dùng nói chậm hoặc ngắt nhịp, giúp chất lượng hiểu câu hỏi ổn định hơn nhiều.
@@ -55,10 +55,10 @@ Chọn cấu hình **`VAD_STOP_SECS=0.6`**, **`LLM_MAX_TOKENS=150`**, **`LLM_TEM
 
 | Tình huống | Hành vi mong muốn | Đã kiểm tra? |
 | --- | --- | --- |
-| Câu hỏi ngoài tài liệu | Từ chối lịch sự, gợi ý chủ đề bảo hành/dịch vụ TechCare | Đã kiểm tra (4/4 lượt hỏi giá vàng SJC ở các phiên `d1e0a6a7`, `b11737bc`, `a8d91e1f`, `1f0a9c2e`, `03072ae6` đều từ chối đúng) |
-| STT nghe sai / câu mơ hồ | Vẫn trả lời nếu từ khoá chính còn đúng, hoặc hỏi lại 1 câu ngắn nếu mơ hồ | Đã kiểm tra (`a8d91e1f` lượt 1 nghe nhầm + tách câu → bot hỏi lại ngắn gọn; `03072ae6` lượt 4 *"thích kem"* thay vì *"TechCare"* vẫn trả lời đúng giờ mở cửa) |
+| Câu hỏi ngoài tài liệu | Từ chối lịch sự, gợi ý chủ đề bảo hành/dịch vụ TechCare | Đã kiểm tra (5/5 lượt hỏi giá vàng SJC ở các phiên `d1e0a6a7`, `b11737bc`, `a8d91e1f`, `1f0a9c2e`, `03072ae6` và câu trà sữa, cổ phiếu ở phiên `fe6bdd3c` đều từ chối đúng) |
+| STT nghe sai / câu mơ hồ | Vẫn trả lời nếu từ khoá chính còn đúng, hoặc hỏi lại 1 câu ngắn nếu mơ hồ | Đã kiểm tra (`a8d91e1f` lượt 1 và `fe6bdd3c` lượt 2 nghe nhầm → bot hỏi lại ngắn gọn; `03072ae6` lượt 4 *"thích kem"* thay vì *"TechCare"* vẫn trả lời đúng giờ mở cửa) |
 | Người dùng ngắt lời (barge-in) | Bot dừng phát ngay lập tức, chuyển sang lắng nghe câu mới (`interrupted: true`) | Đã kiểm tra (`03072ae6` lượt 3 người dùng nói *"Khoan đã"* → bot dừng ngay, latency phản hồi `0.621s`) |
-| Provider lỗi 401/429/timeout | `voice-agent check --online` báo lỗi rõ trước khi chạy; khi runtime lỗi log rõ HTTP status từ Pipecat | Đã kiểm tra qua `voice-agent check --online` và unit test `test_config.py` |
+| Provider lỗi 401/429/timeout | `voice-agent check --online` báo lỗi rõ trước khi chạy; khi runtime lỗi log rõ HTTP status từ Pipecat | Đã kiểm tra qua `voice-agent check --online`, `test_config.py`, và quan sát thực tế rate-limit/timeout ở cuối phiên dài 20 câu `fe6bdd3c` (spike `30.83s` và mất phản hồi 3 câu cuối) |
 | Người dùng im lặng lâu | PipelineWorker giữ phiên đến `idle_timeout_secs=300` rồi tự động hủy gọn | Kiểm tra qua tham số mặc định của `PipelineWorker` (`idle_timeout_secs=300`) |
 
 ## 6. Reproducibility
