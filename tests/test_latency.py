@@ -56,3 +56,62 @@ def test_summarize_latencies_computes_mean_p50_p90():
 def test_summarize_latencies_empty_raises():
     with pytest.raises(ValueError):
         summarize_latencies([])
+
+
+async def test_latency_observer_deduplicates_frames_and_logs(tmp_path):
+    from pipecat.frames.frames import BotStartedSpeakingFrame, UserStoppedSpeakingFrame
+    from pipecat.observers.base_observer import FramePushed
+
+    from voice_agent.latency import build_latency_observer
+
+    log = TranscriptLogger("obs1", log_dir=tmp_path)
+    obs = build_latency_observer(log)
+
+    user_frame = UserStoppedSpeakingFrame()
+    bot_frame = BotStartedSpeakingFrame()
+    for _ in range(2):
+        await obs.on_push_frame(
+            FramePushed(
+                source=None,
+                destination=None,
+                frame=user_frame,
+                direction=None,
+                timestamp=0,
+            )
+        )
+    for _ in range(2):
+        await obs.on_push_frame(
+            FramePushed(
+                source=None,
+                destination=None,
+                frame=bot_frame,
+                direction=None,
+                timestamp=0,
+            )
+        )
+
+    latencies = extract_latencies([log.path])
+    assert len(latencies) == 1
+    assert latencies[0] >= 0.0
+
+
+def test_cli_latency_prints_mean_and_p90(tmp_path, capsys):
+    from voice_agent.cli import main
+
+    log = TranscriptLogger("cli1", log_dir=tmp_path)
+    log.write_event("turn_latency", latency_s=1.0)
+    log.write_event("turn_latency", latency_s=2.0)
+
+    rc = main(["latency", str(log.path)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "1.500s" in out
+    assert "p90" in out.lower()
+
+
+def test_cli_latency_returns_nonzero_when_no_data(tmp_path, capsys):
+    from voice_agent.cli import main
+
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    assert main(["latency", str(empty)]) == 1
